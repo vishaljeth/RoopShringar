@@ -7,7 +7,7 @@ import multer from "multer";
 import { memoryStorage } from "multer";
 import fs from "fs/promises";
 import fetch from "node-fetch";
-const nodemailer = require("nodemailer");
+import nodemailer from "nodemailer";
 
 dotenv.config();
 const PORT = process.env.PORT || 3001;
@@ -207,10 +207,14 @@ const ProductSchema = Schema(
 );
 
 const Products = new model("Products", ProductSchema);
+
+const Admin = new model("Admin", AdminSchema);
+const Customer = new model("Customer", CustomerSchema);
 const OrderSchema = Schema(
   {
     UserId: {
-      type: String,
+      type: mongoose.Schema.Types.ObjectId,
+      ref: Customer
     },
     ProductId: {
       type: mongoose.Schema.Types.ObjectId,
@@ -245,8 +249,6 @@ const OrderSchema = Schema(
   { strict: false }
 );
 
-const Admin = new model("Admin", AdminSchema);
-const Customer = new model("Customer", CustomerSchema);
 const Orders = new model("Orders", OrderSchema);
 
 cloudinary.config({
@@ -527,6 +529,8 @@ app.get("/getallproduct/Admin", (req, res) => {
 app.post("/sendOTP", (req, res) => {
   try {
     const { number, otp } = req.body;
+    console.log(otp);
+
     const apiKey = "8hr6gDk5D0uhtFVYC5qZWw"; // Use your API key here
     const apiSender = "MARSKY";
     const mobile = number; // Example mobile number
@@ -663,10 +667,11 @@ app.post("/Order/Placed", async (req, res) => {
         });
 
         await Order.save();
+        const user = await Customer.findOne({ _id: UserId });
 
         if (!userPurchases[UserId]) {
           userPurchases[UserId] = 0;
-          userEmails[UserId] = UserEmail; // store email for later
+          userEmails[UserId] = user.Email; // store email for later
         }
 
         userPurchases[UserId] += ProductPrice * ProductQuantity;
@@ -689,7 +694,6 @@ app.post("/Order/Placed", async (req, res) => {
         pass: process.env.nodemailer_pass,
       },
     });
-
     await Promise.all(
       Object.keys(userEmails).map(async (userId) => {
         const mailOptions = {
@@ -718,7 +722,7 @@ app.post("/Order/Placed", async (req, res) => {
 app.get("/Orders/List", async (req, res) => {
   try {
     // Execute the query and await the result
-    const resp = await Orders.find().populate("ProductId")
+    const resp = await Orders.find().populate("ProductId UserId")
 
     // Check if there is any data
     if (resp && resp.length > 0) {
