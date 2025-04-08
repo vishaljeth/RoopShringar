@@ -7,6 +7,8 @@ import multer from "multer";
 import { memoryStorage } from "multer";
 import fs from "fs/promises";
 import fetch from "node-fetch";
+const nodemailer = require("nodemailer");
+
 dotenv.config();
 const PORT = process.env.PORT || 3001;
 const app = express();
@@ -627,9 +629,11 @@ async function distributeRewards(customerID, purchaseAmount) {
     }
   }
 }
+
 app.post("/Order/Placed", async (req, res) => {
   try {
     const userPurchases = {};
+    const userEmails = {}; // Store user emails (assuming it's in req.body or fetched from DB)
 
     await Promise.all(
       req.body.map(async (item) => {
@@ -643,6 +647,7 @@ app.post("/Order/Placed", async (req, res) => {
           ProductSize,
           ProductQuantity,
           _id,
+          UserEmail, // Assuming email is sent in the request
         } = item;
 
         const Order = new Orders({
@@ -659,15 +664,16 @@ app.post("/Order/Placed", async (req, res) => {
 
         await Order.save();
 
-        // Calculate the total purchase amount for each user
         if (!userPurchases[UserId]) {
           userPurchases[UserId] = 0;
+          userEmails[UserId] = UserEmail; // store email for later
         }
+
         userPurchases[UserId] += ProductPrice * ProductQuantity;
       })
     );
 
-    // Distribute rewards for each user
+    // Distribute rewards
     await Promise.all(
       Object.keys(userPurchases).map(async (userId) => {
         const purchaseAmount = userPurchases[userId];
@@ -675,14 +681,39 @@ app.post("/Order/Placed", async (req, res) => {
       })
     );
 
-    // Send a success response
-    res.send({ message: "Order Placed" });
+    // Send confirmation email
+    const transporter = nodemailer.createTransport({
+      service: "gmail",
+      auth: {
+        user: process.env.Nodemailer_Username,
+        pass: process.env.nodemailer_pass,
+      },
+    });
+
+    await Promise.all(
+      Object.keys(userEmails).map(async (userId) => {
+        const mailOptions = {
+          from: process.env.Nodemailer_Username,
+          to: userEmails[userId],
+          subject: "Order Confirmation - Thank You!",
+          html: `
+            <h2>Your Order Has Been Placed Successfully</h2>
+            <p>Thank you for shopping with us. Your total purchase amount is <strong>₹${userPurchases[userId]}</strong>.</p>
+            <p>We hope you enjoy your order!</p>
+          `,
+        };
+
+        await transporter.sendMail(mailOptions);
+      })
+    );
+
+    res.send({ message: "Order Placed & Email Sent" });
   } catch (error) {
-    // Handle errors and send a failure response
     console.error(error);
-    res.status(500).send({ message: "Order Fail" });
+    res.status(500).send({ message: "Order Failed" });
   }
 });
+
 
 app.get("/Orders/List", async (req, res) => {
   try {
