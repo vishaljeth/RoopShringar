@@ -816,6 +816,19 @@ app.get("/categories", async (req, res) => {
   }
 });
 
+// Get Category by ID
+app.get("/category/:id", async (req, res) => {
+  try {
+    const category = await Category.findById(req.params.id);
+    if (!category) {
+      return res.status(404).send({ message: "Category not found" });
+    }
+    res.status(200).send(category);
+  } catch (error) {
+    res.status(500).send(error);
+  }
+});
+
 app.get("/mobileCategories", async (req, res) => {
   try {
     // Find all categories
