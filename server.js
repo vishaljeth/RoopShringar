@@ -216,27 +216,33 @@ const OrderSchema = Schema(
       type: mongoose.Schema.Types.ObjectId,
       ref: Customer
     },
-    ProductId: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref:Products
-    },
-    ProductMainImgUrl: {
-      type: String,
-    },
-    ProductName: {
-      type: String,
-    },
-    ProductPrice: {
+    Products: [{
+      ProductId: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: Products
+      },
+      ProductMainImgUrl: {
+        type: String,
+      },
+      ProductName: {
+        type: String,
+      },
+      ProductPrice: {
+        type: Number,
+      },
+      ProductColor: {
+        type: String,
+      },
+      ProductSize: {
+        type: String,
+      },
+      ProductQuantity: {
+        type: Number,
+      },
+    }],
+    TotalAmount: {
       type: Number,
-    },
-    ProductColor: {
-      type: String,
-    },
-    ProductSize: {
-      type: String,
-    },
-    ProductQuantity: {
-      type: Number,
+      default: 0,
     },
     Status: {
       type: String,
@@ -526,33 +532,51 @@ app.get("/getallproduct/Admin", (req, res) => {
     res.send("db error");
   }
 });
-app.post("/sendOTP", (req, res) => {
+app.post("/sendOTP", async (req, res) => {
   try {
-    const { number, otp } = req.body;
-    console.log(otp);
+    const { email, otp } = req.body;
+    console.log("Sending OTP to email:", email);
+    console.log("OTP:", otp);
 
-    const apiKey = "8hr6gDk5D0uhtFVYC5qZWw"; // Use your API key here
-    const apiSender = "MARSKY";
-    const mobile = number; // Example mobile number
-    const msg = `${otp} is your One-Time Password (OTP).\n-Sky Marketing`;
-    const num = mobile;
-    const ms = encodeURIComponent(msg);
-    const url = `https://www.smsc.co.in/api/mt/SendSMS?APIKey=${apiKey}&senderid=${apiSender}&channel=2&DCS=0&flashsms=0&number=${num}&text=${ms}&route=44&EntityId=1101442370000075992&dlttemplateid=1107171851093422866`;
-    fetch(url, {
-      method: "POST",
-      body: "",
-    })
-      .then((response) => response.text())
-      .then((data) => {
-        console.log("data-> ", data); // Assuming you want to log the response
-        res.send({ data: data });
-      })
-      .catch((error) => {
-        console.error("Error:", error);
-        res.send({ error: error });
-      });
-  } catch {
-    res.send("db error");
+    // Validate email
+    if (!email || !otp) {
+      return res.status(400).send({ error: "Email and OTP are required" });
+    }
+
+    // Create nodemailer transporter using the same configuration as Order endpoint
+    const transporter = nodemailer.createTransport({
+      service: "gmail",
+      auth: {
+        user: process.env.Nodemailer_Username,
+        pass: process.env.nodemailer_pass,
+      },
+    });
+
+    // Email content
+    const mailOptions = {
+      from: process.env.Nodemailer_Username,
+      to: email,
+      subject: "Your One-Time Password (OTP)",
+      html: `
+        <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
+          <h2 style="color: #333;">OTP Verification</h2>
+          <p>Your One-Time Password (OTP) is:</p>
+          <div style="background-color: #f4f4f4; padding: 20px; text-align: center; margin: 20px 0; border-radius: 5px;">
+            <h1 style="color: #8B4513; margin: 0; font-size: 32px; letter-spacing: 5px;">${otp}</h1>
+          </div>
+          <p>This OTP is valid for a limited time. Please do not share this OTP with anyone.</p>
+          <p style="color: #666; font-size: 12px; margin-top: 30px;">- Nut Nutritions</p>
+        </div>
+      `,
+    };
+
+    // Send email
+    await transporter.sendMail(mailOptions);
+    console.log("OTP email sent successfully to:", email);
+    res.send({ message: "OTP sent successfully to email", success: true });
+  } catch (error) {
+    console.error("Error sending OTP email:", error);
+    res.status(500).send({ error: "Failed to send OTP email", details: error.message });
   }
 });
 
@@ -636,57 +660,77 @@ async function distributeRewards(customerID, purchaseAmount) {
 
 app.post("/Order/Placed", async (req, res) => {
   try {
-    const userPurchases = {};
-    const userEmails = {}; // Store user emails (assuming it's in req.body or fetched from DB)
+    if (!req.body || req.body.length === 0) {
+      return res.status(400).send({ message: "No products in order" });
+    }
 
-    await Promise.all(
-      req.body.map(async (item) => {
-        const {
+    // Group products by UserId (in case multiple users, though typically one)
+    const ordersByUser = {};
+
+    for (const item of req.body) {
+      const {
+        UserId,
+        ProductMainImgUrl,
+        ProductName,
+        ProductPrice,
+        ProductColor,
+        ProductSize,
+        ProductQuantity,
+        _id, // This is the ProductId
+      } = item;
+
+      if (!ordersByUser[UserId]) {
+        ordersByUser[UserId] = {
           UserId,
-          ProductId,
-          ProductMainImgUrl,
-          ProductName,
-          ProductPrice,
-          ProductColor,
-          ProductSize,
-          ProductQuantity,
-          _id,
-          UserEmail, // Assuming email is sent in the request
-        } = item;
+          Products: [],
+          TotalAmount: 0,
+        };
+      }
 
-        const Order = new Orders({
-          UserId,
-          ProductId,
-          ProductMainImgUrl,
-          ProductName,
-          ProductPrice,
-          ProductColor,
-          ProductSize,
-          ProductQuantity,
-          ProductId: _id,
-        });
+      // Add product to the order
+      ordersByUser[UserId].Products.push({
+        ProductId: _id,
+        ProductMainImgUrl,
+        ProductName,
+        ProductPrice,
+        ProductColor,
+        ProductSize,
+        ProductQuantity,
+      });
 
-        await Order.save();
-        const user = await Customer.findOne({ _id: UserId });
+      // Calculate total amount
+      ordersByUser[UserId].TotalAmount += ProductPrice * ProductQuantity;
+    }
 
-        if (!userPurchases[UserId]) {
-          userPurchases[UserId] = 0;
-          userEmails[UserId] = user.Email; // store email for later
-        }
+    // Create one order per user (typically just one order)
+    const createdOrders = [];
+    const userEmails = {};
 
-        userPurchases[UserId] += ProductPrice * ProductQuantity;
-      })
-    );
+    for (const userId of Object.keys(ordersByUser)) {
+      const orderData = ordersByUser[userId];
+      
+      // Get user email for sending confirmation
+      const user = await Customer.findById(userId);
+      if (user) {
+        userEmails[userId] = user.Email;
+      }
 
-    // Distribute rewards
-    await Promise.all(
-      Object.keys(userPurchases).map(async (userId) => {
-        const purchaseAmount = userPurchases[userId];
-        await distributeRewards(userId, purchaseAmount);
-      })
-    );
+      // Create single order with all products
+      const Order = new Orders({
+        UserId: orderData.UserId,
+        Products: orderData.Products,
+        TotalAmount: orderData.TotalAmount,
+        Status: "Pending",
+      });
 
-    // Send confirmation email
+      const savedOrder = await Order.save();
+      createdOrders.push(savedOrder);
+
+      // Distribute rewards for this user's purchase
+      await distributeRewards(userId, orderData.TotalAmount);
+    }
+
+    // Send confirmation emails
     const transporter = nodemailer.createTransport({
       service: "gmail",
       auth: {
@@ -694,16 +738,23 @@ app.post("/Order/Placed", async (req, res) => {
         pass: process.env.nodemailer_pass,
       },
     });
+
     await Promise.all(
       Object.keys(userEmails).map(async (userId) => {
+        const orderData = ordersByUser[userId];
         const mailOptions = {
           from: process.env.Nodemailer_Username,
           to: userEmails[userId],
           subject: "Order Confirmation - Thank You!",
           html: `
-            <h2>Your Order Has Been Placed Successfully</h2>
-            <p>Thank you for shopping with us. Your total purchase amount is <strong>₹${userPurchases[userId]}</strong>.</p>
-            <p>We hope you enjoy your order!</p>
+            <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
+              <h2>Your Order Has Been Placed Successfully</h2>
+              <p>Thank you for shopping with us!</p>
+              <p><strong>Order ID:</strong> ${createdOrders[0]?._id || 'N/A'}</p>
+              <p><strong>Total Amount:</strong> ₹${orderData.TotalAmount}</p>
+              <p><strong>Number of Items:</strong> ${orderData.Products.length}</p>
+              <p>We hope you enjoy your order!</p>
+            </div>
           `,
         };
 
@@ -711,10 +762,14 @@ app.post("/Order/Placed", async (req, res) => {
       })
     );
 
-    res.send({ message: "Order Placed & Email Sent" });
+    res.send({ 
+      message: "Order Placed & Email Sent", 
+      orderId: createdOrders[0]?._id,
+      totalOrders: createdOrders.length 
+    });
   } catch (error) {
-    console.error(error);
-    res.status(500).send({ message: "Order Failed" });
+    console.error("Error placing order:", error);
+    res.status(500).send({ message: "Order Failed", error: error.message });
   }
 });
 
@@ -722,7 +777,7 @@ app.post("/Order/Placed", async (req, res) => {
 app.get("/Orders/List", async (req, res) => {
   try {
     // Execute the query and await the result
-    const resp = await Orders.find().populate("ProductId UserId")
+    const resp = await Orders.find().populate("UserId Products.ProductId");
 
     // Check if there is any data
     if (resp && resp.length > 0) {
@@ -758,7 +813,7 @@ app.get("/getuserdata/:id", async (req, res) => {
 app.get("/Orders/:id", async (req, res) => {
   try {
     // Execute the query and await the result
-    const resp = await Orders.find({ UserId: req.params.id }).populate("ProductId");
+    const resp = await Orders.find({ UserId: req.params.id }).populate("Products.ProductId");
 
     // Check if there is any data
     if (resp && resp.length > 0) {
