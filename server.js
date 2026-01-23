@@ -742,19 +742,105 @@ app.post("/Order/Placed", async (req, res) => {
     await Promise.all(
       Object.keys(userEmails).map(async (userId) => {
         const orderData = ordersByUser[userId];
+        // Find the order for this specific user
+        const userOrder = createdOrders.find(order => order.UserId.toString() === userId);
+        const orderId = userOrder?._id || 'N/A';
+        
+        // Generate product list HTML
+        const productsList = orderData.Products.map(product => `
+          <tr style="border-bottom: 1px solid #eee;">
+            <td style="padding: 15px; text-align: left;">
+              <div style="display: flex; align-items: center; gap: 15px;">
+                <img src="${product.ProductMainImgUrl}" alt="${product.ProductName}" 
+                     style="width: 60px; height: 60px; object-fit: cover; border-radius: 8px; border: 1px solid #ddd;" />
+                <div>
+                  <p style="margin: 0; font-weight: 600; color: #333; font-size: 14px;">${product.ProductName}</p>
+                  ${product.ProductSize ? `<p style="margin: 5px 0 0 0; color: #666; font-size: 12px;">Size: ${product.ProductSize}</p>` : ''}
+                  ${product.ProductColor ? `<p style="margin: 5px 0 0 0; color: #666; font-size: 12px;">Color: ${product.ProductColor}</p>` : ''}
+                </div>
+              </div>
+            </td>
+            <td style="padding: 15px; text-align: center; color: #666; font-size: 14px;">
+              ${product.ProductQuantity}
+            </td>
+            <td style="padding: 15px; text-align: right; color: #333; font-weight: 600; font-size: 14px;">
+              ₹${(product.ProductPrice * product.ProductQuantity).toFixed(2)}
+            </td>
+          </tr>
+        `).join('');
+
         const mailOptions = {
           from: process.env.Nodemailer_Username,
           to: userEmails[userId],
-          subject: "Order Confirmation - Thank You!",
+          subject: "Order Confirmation - Thank You for Your Purchase!",
           html: `
-            <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
-              <h2>Your Order Has Been Placed Successfully</h2>
-              <p>Thank you for shopping with us!</p>
-              <p><strong>Order ID:</strong> ${createdOrders[0]?._id || 'N/A'}</p>
-              <p><strong>Total Amount:</strong> ₹${orderData.TotalAmount}</p>
-              <p><strong>Number of Items:</strong> ${orderData.Products.length}</p>
-              <p>We hope you enjoy your order!</p>
-            </div>
+            <!DOCTYPE html>
+            <html>
+            <head>
+              <meta charset="UTF-8">
+              <meta name="viewport" content="width=device-width, initial-scale=1.0">
+            </head>
+            <body style="margin: 0; padding: 0; background-color: #f5f5f5; font-family: Arial, sans-serif;">
+              <div style="max-width: 600px; margin: 0 auto; background-color: #ffffff;">
+                <!-- Header -->
+                <div style="background: linear-gradient(135deg, #8B4513 0%, #6d3610 100%); padding: 30px 20px; text-align: center;">
+                  <h1 style="color: #ffffff; margin: 0; font-size: 28px; font-weight: bold;">Order Confirmed!</h1>
+                  <p style="color: #ffffff; margin: 10px 0 0 0; font-size: 16px; opacity: 0.9;">Thank you for shopping with us</p>
+                </div>
+
+                <!-- Order ID Highlight -->
+                <div style="background-color: #f4f4f4; padding: 25px 20px; text-align: center; margin: 20px; border-radius: 8px; border: 2px solid #8B4513;">
+                  <p style="margin: 0 0 10px 0; color: #666; font-size: 14px; text-transform: uppercase; letter-spacing: 1px;">Order ID</p>
+                  <h2 style="color: #8B4513; margin: 0; font-size: 24px; font-weight: bold; letter-spacing: 2px;">${orderId}</h2>
+                </div>
+
+                <!-- Order Details -->
+                <div style="padding: 0 20px 20px 20px;">
+                  <h3 style="color: #333; font-size: 18px; margin: 0 0 20px 0; padding-bottom: 10px; border-bottom: 2px solid #8B4513;">Order Details</h3>
+                  
+                  <!-- Products Table -->
+                  <table style="width: 100%; border-collapse: collapse; margin-bottom: 20px;">
+                    <thead>
+                      <tr style="background-color: #f9f9f9; border-bottom: 2px solid #ddd;">
+                        <th style="padding: 12px; text-align: left; color: #333; font-size: 14px; font-weight: 600;">Product</th>
+                        <th style="padding: 12px; text-align: center; color: #333; font-size: 14px; font-weight: 600;">Qty</th>
+                        <th style="padding: 12px; text-align: right; color: #333; font-size: 14px; font-weight: 600;">Price</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      ${productsList}
+                    </tbody>
+                  </table>
+
+                  <!-- Total Amount -->
+                  <div style="background-color: #f9f9f9; padding: 20px; border-radius: 8px; margin-top: 20px;">
+                    <div style="display: flex; justify-content: space-between; align-items: center;">
+                      <span style="color: #333; font-size: 18px; font-weight: 600;">Total Amount:</span>
+                      <span style="color: #8B4513; font-size: 24px; font-weight: bold;">₹${orderData.TotalAmount.toFixed(2)}</span>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Order Summary -->
+                <div style="background-color: #faf8f5; padding: 20px; margin: 20px; border-radius: 8px; border-left: 4px solid #8B4513;">
+                  <p style="margin: 0 0 10px 0; color: #333; font-size: 14px;">
+                    <strong>Number of Items:</strong> ${orderData.Products.length}
+                  </p>
+                  <p style="margin: 0; color: #666; font-size: 14px;">
+                    Your order is being processed and will be shipped soon. You will receive another email with tracking information once your order ships.
+                  </p>
+                </div>
+
+                <!-- Footer -->
+                <div style="background-color: #f5f5f5; padding: 20px; text-align: center; border-top: 1px solid #ddd;">
+                  <p style="margin: 0 0 10px 0; color: #8B4513; font-size: 16px; font-weight: 600;">Nut Nutritions</p>
+                  <p style="margin: 0; color: #666; font-size: 12px;">
+                    We hope you enjoy your order! If you have any questions, please don't hesitate to contact us.
+                  </p>
+                </div>
+              </div>
+            </body>
+            </html>
           `,
         };
 
