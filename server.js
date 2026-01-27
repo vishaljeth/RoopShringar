@@ -66,11 +66,15 @@ const CustomerSchema = Schema(
     },
     Email: {
       type: String,
-      reqired: true,
+      required: true,
+      unique: true,
+      lowercase: true,
+      trim: true,
     },
     Mobile: {
       type: Number,
-      reqired: true,
+      required: true,
+      unique: true,
     },
     Gender: {
       type: String,
@@ -314,7 +318,7 @@ function generateReferenceID(firstName, lastName) {
   return `${firstInitial}${lastInitial}-${randomString}`;
 }
 
-app.post("/Register", (req, res) => {
+app.post("/Register", async (req, res) => {
   try {
     const {
       FirstName,
@@ -328,6 +332,25 @@ app.post("/Register", (req, res) => {
       ReferenceBy,
       Password,
     } = req.body;
+
+    // Check if email already exists
+    const existingUser = await Customer.findOne({ Email });
+    if (existingUser) {
+      return res.status(400).send({
+        message: "Email already registered. Please use a different email or login.",
+        exists: true
+      });
+    }
+
+    // Check if mobile number already exists (optional)
+    const existingMobile = await Customer.findOne({ Mobile });
+    if (existingMobile) {
+      return res.status(400).send({
+        message: "Mobile number already registered. Please use a different number.",
+        exists: true
+      });
+    }
+
     const ReferenceID = generateReferenceID(FirstName, LastName);
     const customers = new Customer({
       FirstName,
@@ -343,16 +366,14 @@ app.post("/Register", (req, res) => {
       Password,
     });
 
-    customers
-      .save()
-      .then((item) => {
-        res.send({ message: "User Registered", data: item });
-      })
-      .catch((err) => {
-        res.send({ message: "Try Again" });
-      });
-  } catch {
-    res.send({ message: "Register Failed" });
+    const savedCustomer = await customers.save();
+    res.status(201).send({
+      message: "User Registered Successfully",
+      data: savedCustomer
+    });
+  } catch (err) {
+    console.error("Registration error:", err);
+    res.status(500).send({ message: "Registration Failed. Please try again." });
   }
 });
 
@@ -745,7 +766,11 @@ app.post("/Order/Placed", async (req, res) => {
         // Find the order for this specific user
         const userOrder = createdOrders.find(order => order.UserId.toString() === userId);
         const orderId = userOrder?._id || 'N/A';
-        
+
+        // Get customer name
+        const customer = await Customer.findById(userId);
+        const customerName = customer ? customer.FirstName : 'Valued Customer';
+
         // Generate product list HTML
         const productsList = orderData.Products.map(product => `
           <tr style="border-bottom: 1px solid #eee;">
@@ -784,7 +809,9 @@ app.post("/Order/Placed", async (req, res) => {
               <div style="max-width: 600px; margin: 0 auto; background-color: #ffffff;">
                 <!-- Header -->
                 <div style="background: linear-gradient(135deg, #8B4513 0%, #6d3610 100%); padding: 30px 20px; text-align: center;">
-                  <h1 style="color: #ffffff; margin: 0; font-size: 28px; font-weight: bold;">Order Confirmed!</h1>
+                  <h1 style="color: #ffffff; margin: 0 0 10px 0; font-size: 32px; font-weight: bold;">Nut Nutritions Dry Fruits</h1>
+                  <p style="color: #ffffff; margin: 0 0 20px 0; font-size: 18px; opacity: 0.9;">Hi ${customerName}!</p>
+                  <h2 style="color: #ffffff; margin: 0; font-size: 28px; font-weight: bold;">Order Confirmed!</h2>
                   <p style="color: #ffffff; margin: 10px 0 0 0; font-size: 16px; opacity: 0.9;">Thank you for shopping with us</p>
                 </div>
 
