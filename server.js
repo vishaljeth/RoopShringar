@@ -88,6 +88,9 @@ const CustomerSchema = Schema(
     State: {
       type: String,
     },
+    PinCode: {
+      type: String,
+    },
     ReferenceID: {
       type: String,
     },
@@ -329,6 +332,7 @@ app.post("/Register", async (req, res) => {
       Address,
       City,
       State,
+      PinCode,
       ReferenceBy,
       Password,
     } = req.body;
@@ -361,6 +365,7 @@ app.post("/Register", async (req, res) => {
       Address,
       City,
       State,
+      PinCode,
       ReferenceID,
       ReferenceBy,
       Password,
