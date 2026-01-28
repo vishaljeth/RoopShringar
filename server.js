@@ -569,12 +569,14 @@ app.post("/sendOTP", async (req, res) => {
       return res.status(400).send({ error: "Email and OTP are required" });
     }
 
-    // Create nodemailer transporter using the same configuration as Order endpoint
+    // Create nodemailer transporter using Brevo SMTP
     const transporter = nodemailer.createTransport({
-      service: "gmail",
+      host: "smtp-relay.brevo.com",
+      port: 587,
+      secure: false,
       auth: {
-        user: process.env.Nodemailer_Username,
-        pass: process.env.nodemailer_pass,
+        user: "a10683001@smtp-brevo.com",
+        pass: process.env.BREVO_API_KEY,
       },
     });
 
@@ -758,10 +760,12 @@ app.post("/Order/Placed", async (req, res) => {
 
     // Send confirmation emails
     const transporter = nodemailer.createTransport({
-      service: "gmail",
+      host: "smtp-relay.brevo.com",
+      port: 587,
+      secure: false,
       auth: {
-        user: process.env.Nodemailer_Username,
-        pass: process.env.nodemailer_pass,
+        user: "a10683001@smtp-brevo.com",
+        pass: process.env.BREVO_API_KEY,
       },
     });
 
