@@ -164,6 +164,15 @@ const ProductSchema = Schema(
     ProductPrice: {
       type: Number,
     },
+    // Weight-based pricing for dry fruits
+    ProductPricing: {
+      type: Map,
+      of: new Schema({
+        price: { type: Number, required: true },
+        mrp: { type: Number, required: true }
+      }, { _id: false }),
+      default: {}
+    },
     ProductMainImgUrl: {
       type: String,
     },
@@ -180,7 +189,7 @@ const ProductSchema = Schema(
     ProductSubCategory: {
       type: mongoose.Schema.Types.ObjectId,
       ref: SubCategory
-    },  
+    },
     ProductBrand: {
       type: String,
     },
@@ -437,6 +446,16 @@ app.post(
 
       const ProductMainImgUrl = result.secure_url;
 
+      // Parse ProductPricing if provided
+      let productPricing = {};
+      if (req.body.ProductPricing) {
+        try {
+          productPricing = JSON.parse(req.body.ProductPricing);
+        } catch (e) {
+          console.error("Error parsing ProductPricing:", e);
+        }
+      }
+
       const UploadProduct = new Products({
         ProductName,
         ProductMRP,
@@ -453,10 +472,95 @@ app.post(
         ProductDiscount,
         ProductGST,
         ProductHSN,
+        ProductPricing: productPricing,
       });
 
       const savedProduct = await UploadProduct.save();
       res.send({ message: "Product Added", Data: savedProduct });
+    } catch (error) {
+      console.error(error);
+      res.status(500).send("Internal Server Error");
+    }
+  }
+);
+
+app.put(
+  "/updateProduct/:id",
+  upload.single("ProductMainImgUrl"),
+  async (req, res) => {
+    try {
+      const { id } = req.params;
+      const {
+        ProductName,
+        ProductMRP,
+        ProductPrice,
+        ProductShortDesc,
+        ProductLongDesc,
+        ProductCategory,
+        ProductSubCategory,
+        ProductBrand,
+        ProductSize,
+        ProductColor,
+        ProductQuantity,
+        ProductDiscount,
+        ProductGST,
+        ProductHSN,
+      } = req.body;
+
+      // Parse ProductPricing if provided
+      let productPricing = {};
+      if (req.body.ProductPricing) {
+        try {
+          productPricing = JSON.parse(req.body.ProductPricing);
+        } catch (e) {
+          console.error("Error parsing ProductPricing:", e);
+        }
+      }
+
+      // Prepare update data
+      const updateData = {
+        ProductName,
+        ProductMRP,
+        ProductPrice,
+        ProductShortDesc,
+        ProductLongDesc,
+        ProductCategory,
+        ProductSubCategory,
+        ProductBrand,
+        ProductSize,
+        ProductColor,
+        ProductQuantity,
+        ProductDiscount,
+        ProductGST,
+        ProductHSN,
+        ProductPricing: productPricing,
+        updated_at: Date.now(),
+      };
+
+      // If new image is uploaded, update the image URL
+      if (req.file) {
+        const base64String = req.file.buffer.toString("base64");
+        const result = await cloudinary.uploader.upload(
+          `data:image/png;base64,${base64String}`,
+          {
+            folder: "Ecommerce",
+            public_id: `product_images_${Date.now()}`,
+          }
+        );
+        updateData.ProductMainImgUrl = result.secure_url;
+      }
+
+      const updatedProduct = await Products.findByIdAndUpdate(
+        id,
+        updateData,
+        { new: true }
+      );
+
+      if (!updatedProduct) {
+        return res.status(404).send({ message: "Product not found" });
+      }
+
+      res.send({ message: "Product Updated Successfully", Data: updatedProduct });
     } catch (error) {
       console.error(error);
       res.status(500).send("Internal Server Error");
