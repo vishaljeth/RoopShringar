@@ -8,6 +8,8 @@ import { memoryStorage } from "multer";
 import fs from "fs/promises";
 import fetch from "node-fetch";
 import nodemailer from "nodemailer";
+import offerRoutes from "./routes/offerRoutes.js";
+import Orders from "./models/Order.js";
 
 dotenv.config();
 const PORT = process.env.PORT || 3001;
@@ -15,6 +17,7 @@ const app = express();
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 app.use(cors());
+app.use('/api/offers', offerRoutes);
 
 app.use(function (req, res, next) {
   res.header("Access-Control-Allow-Origin", "*");
@@ -168,8 +171,8 @@ const ProductSchema = Schema(
     ProductPricing: {
       type: Map,
       of: new Schema({
-        price: { type: Number, required: true },
-        mrp: { type: Number, required: true }
+        price: { type: Number },
+        mrp: { type: Number }
       }, { _id: false }),
       default: {}
     },
@@ -226,52 +229,7 @@ const Products = new model("Products", ProductSchema);
 
 const Admin = new model("Admin", AdminSchema);
 const Customer = new model("Customer", CustomerSchema);
-const OrderSchema = Schema(
-  {
-    UserId: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: Customer
-    },
-    Products: [{
-      ProductId: {
-        type: mongoose.Schema.Types.ObjectId,
-        ref: Products
-      },
-      ProductMainImgUrl: {
-        type: String,
-      },
-      ProductName: {
-        type: String,
-      },
-      ProductPrice: {
-        type: Number,
-      },
-      ProductColor: {
-        type: String,
-      },
-      ProductSize: {
-        type: String,
-      },
-      ProductQuantity: {
-        type: Number,
-      },
-    }],
-    TotalAmount: {
-      type: Number,
-      default: 0,
-    },
-    Status: {
-      type: String,
-      default: "Pending",
-    },
-    created_at: { type: Date, default: Date.now },
-    updated_at: { type: Date, default: Date.now },
-  },
-  { versionKey: false },
-  { strict: false }
-);
-
-const Orders = new model("Orders", OrderSchema);
+// Orders model imported from ./models/Order.js
 
 cloudinary.config({
   cloud_name: "dh5b8fjsp",
@@ -633,6 +591,24 @@ app.get("/getallproductById/:id", (req, res) => {
     res.status(500).send("DB error");
   }
 });
+app.delete("/deleteCategory/:id", async (req, res) => {
+  const { id } = req.params;
+
+  try {
+    const deleted = await Category.findByIdAndDelete(id);
+
+    if (!deleted) {
+      return res.status(404).json({ message: "Category not found" });
+    }
+
+    res.status(200).json({ message: "Category deleted successfully" });
+
+  } catch (error) {
+    console.log(error);
+    res.status(500).json({ message: "Error deleting category" });
+  }
+});
+
   
 app.get("/getproduct/:id", (req, res) => {
   try {
@@ -686,7 +662,8 @@ app.post("/sendOTP", async (req, res) => {
 
     // Email content
     const mailOptions = {
-      from: process.env.Nodemailer_Username,
+      // from: process.env.Nodemailer_Username,
+      from: "Roopshingar <a10683001@smtp-brevo.com>",
       to: email,
       subject: "Your One-Time Password (OTP)",
       html: `
@@ -694,10 +671,10 @@ app.post("/sendOTP", async (req, res) => {
           <h2 style="color: #333;">OTP Verification</h2>
           <p>Your One-Time Password (OTP) is:</p>
           <div style="background-color: #f4f4f4; padding: 20px; text-align: center; margin: 20px 0; border-radius: 5px;">
-            <h1 style="color: #8B4513; margin: 0; font-size: 32px; letter-spacing: 5px;">${otp}</h1>
+            <h1 style="color: ##876513#; margin: 0; font-size: 32px; letter-spacing: 5px;">${otp}</h1>
           </div>
           <p>This OTP is valid for a limited time. Please do not share this OTP with anyone.</p>
-          <p style="color: #666; font-size: 12px; margin-top: 30px;">- Nut Nutritions</p>
+          <p style="color: #666; font-size: 12px; margin-top: 30px;">- Roopshingar</p>
         </div>
       `,
     };
@@ -790,16 +767,20 @@ async function distributeRewards(customerID, purchaseAmount) {
   }
 }
 
-app.post("/Order/Placed", async (req, res) => {
-  try {
-    if (!req.body || req.body.length === 0) {
+app.post("/orders", async (req, res) => {  try {
+    // 1. Data Destructure karo: Items array alag aur Coupon/Discount details alag
+    const { items, couponCode, discountAmount, userId, address } = req.body;
+    console.log("user id",userId);
+    // Check agar data sahi format mein hai
+    const productsToProcess = Array.isArray(items) ? items : req.body;
+
+    if (!productsToProcess || productsToProcess.length === 0) {
       return res.status(400).send({ message: "No products in order" });
     }
 
-    // Group products by UserId (in case multiple users, though typically one)
     const ordersByUser = {};
 
-    for (const item of req.body) {
+    for (const item of productsToProcess) {
       const {
         UserId,
         ProductMainImgUrl,
@@ -808,19 +789,21 @@ app.post("/Order/Placed", async (req, res) => {
         ProductColor,
         ProductSize,
         ProductQuantity,
-        _id, // This is the ProductId
+        _id,
       } = item;
 
-      if (!ordersByUser[UserId]) {
-        ordersByUser[UserId] = {
-          UserId,
+      // Agar direct items array hai toh UserId destructuring se milega, warna body se
+      const finalUserId = UserId || userId;
+
+      if (!ordersByUser[finalUserId]) {
+        ordersByUser[finalUserId] = {
+          UserId: finalUserId,
           Products: [],
           TotalAmount: 0,
         };
       }
 
-      // Add product to the order
-      ordersByUser[UserId].Products.push({
+      ordersByUser[finalUserId].Products.push({
         ProductId: _id,
         ProductMainImgUrl,
         ProductName,
@@ -830,39 +813,39 @@ app.post("/Order/Placed", async (req, res) => {
         ProductQuantity,
       });
 
-      // Calculate total amount
-      ordersByUser[UserId].TotalAmount += ProductPrice * ProductQuantity;
+      ordersByUser[finalUserId].TotalAmount += ProductPrice * ProductQuantity;
     }
 
-    // Create one order per user (typically just one order)
     const createdOrders = [];
     const userEmails = {};
 
-    for (const userId of Object.keys(ordersByUser)) {
-      const orderData = ordersByUser[userId];
+    for (const uId of Object.keys(ordersByUser)) {
+      const orderData = ordersByUser[uId];
       
-      // Get user email for sending confirmation
-      const user = await Customer.findById(userId);
+      const user = await Customer.findById(uId);
       if (user) {
-        userEmails[userId] = user.Email;
+        userEmails[uId] = user.Email;
       }
 
-      // Create single order with all products
+      // 2. 🔥 YAHAN FIX HAI: CouponCode aur Final Amount save karo
+      // TotalAmount mein se discount minus karke final value rakho
+      const finalTotal = Math.max(orderData.TotalAmount - (discountAmount || 0), 0);
+
       const Order = new Orders({
         UserId: orderData.UserId,
         Products: orderData.Products,
-        TotalAmount: orderData.TotalAmount,
-        Status: "Pending",
+        TotalAmount: finalTotal, // Adjusted for discount
+        couponCode: couponCode ? couponCode.toUpperCase() : null,        Status: "Pending",
+        Address: address, // Address bhi save karo
       });
 
       const savedOrder = await Order.save();
       createdOrders.push(savedOrder);
 
-      // Distribute rewards for this user's purchase
-      await distributeRewards(userId, orderData.TotalAmount);
+      await distributeRewards(uId, finalTotal);
     }
 
-    // Send confirmation emails
+    // --- Email Logic Start ---
     const transporter = nodemailer.createTransport({
       host: "smtp-relay.brevo.com",
       port: 587,
@@ -874,17 +857,13 @@ app.post("/Order/Placed", async (req, res) => {
     });
 
     await Promise.all(
-      Object.keys(userEmails).map(async (userId) => {
-        const orderData = ordersByUser[userId];
-        // Find the order for this specific user
-        const userOrder = createdOrders.find(order => order.UserId.toString() === userId);
+      Object.keys(userEmails).map(async (uId) => {
+        const orderData = ordersByUser[uId];
+        const userOrder = createdOrders.find(o => o.UserId.toString() === uId);
         const orderId = userOrder?._id || 'N/A';
-
-        // Get customer name
-        const customer = await Customer.findById(userId);
+        const customer = await Customer.findById(uId);
         const customerName = customer ? customer.FirstName : 'Valued Customer';
 
-        // Generate product list HTML
         const productsList = orderData.Products.map(product => `
           <tr style="border-bottom: 1px solid #eee;">
             <td style="padding: 15px; text-align: left;">
@@ -894,94 +873,19 @@ app.post("/Order/Placed", async (req, res) => {
                 <div>
                   <p style="margin: 0; font-weight: 600; color: #333; font-size: 14px;">${product.ProductName}</p>
                   ${product.ProductSize ? `<p style="margin: 5px 0 0 0; color: #666; font-size: 12px;">Size: ${product.ProductSize}</p>` : ''}
-                  ${product.ProductColor ? `<p style="margin: 5px 0 0 0; color: #666; font-size: 12px;">Color: ${product.ProductColor}</p>` : ''}
                 </div>
               </div>
             </td>
-            <td style="padding: 15px; text-align: center; color: #666; font-size: 14px;">
-              ${product.ProductQuantity}
-            </td>
-            <td style="padding: 15px; text-align: right; color: #333; font-weight: 600; font-size: 14px;">
-              ₹${(product.ProductPrice * product.ProductQuantity).toFixed(2)}
-            </td>
+            <td style="padding: 15px; text-align: center;">${product.ProductQuantity}</td>
+            <td style="padding: 15px; text-align: right;">₹${(product.ProductPrice * product.ProductQuantity).toFixed(2)}</td>
           </tr>
         `).join('');
 
         const mailOptions = {
           from: process.env.Nodemailer_Username,
-          to: userEmails[userId],
-          subject: "Order Confirmation - Thank You for Your Purchase!",
-          html: `
-            <!DOCTYPE html>
-            <html>
-            <head>
-              <meta charset="UTF-8">
-              <meta name="viewport" content="width=device-width, initial-scale=1.0">
-            </head>
-            <body style="margin: 0; padding: 0; background-color: #f5f5f5; font-family: Arial, sans-serif;">
-              <div style="max-width: 600px; margin: 0 auto; background-color: #ffffff;">
-                <!-- Header -->
-                <div style="background: linear-gradient(135deg, #8B4513 0%, #6d3610 100%); padding: 30px 20px; text-align: center;">
-                  <h1 style="color: #ffffff; margin: 0 0 10px 0; font-size: 32px; font-weight: bold;">Nut Nutritions Dry Fruits</h1>
-                  <p style="color: #ffffff; margin: 0 0 20px 0; font-size: 18px; opacity: 0.9;">Hi ${customerName}!</p>
-                  <h2 style="color: #ffffff; margin: 0; font-size: 28px; font-weight: bold;">Order Confirmed!</h2>
-                  <p style="color: #ffffff; margin: 10px 0 0 0; font-size: 16px; opacity: 0.9;">Thank you for shopping with us</p>
-                </div>
-
-                <!-- Order ID Highlight -->
-                <div style="background-color: #f4f4f4; padding: 25px 20px; text-align: center; margin: 20px; border-radius: 8px; border: 2px solid #8B4513;">
-                  <p style="margin: 0 0 10px 0; color: #666; font-size: 14px; text-transform: uppercase; letter-spacing: 1px;">Order ID</p>
-                  <h2 style="color: #8B4513; margin: 0; font-size: 24px; font-weight: bold; letter-spacing: 2px;">${orderId}</h2>
-                </div>
-
-                <!-- Order Details -->
-                <div style="padding: 0 20px 20px 20px;">
-                  <h3 style="color: #333; font-size: 18px; margin: 0 0 20px 0; padding-bottom: 10px; border-bottom: 2px solid #8B4513;">Order Details</h3>
-                  
-                  <!-- Products Table -->
-                  <table style="width: 100%; border-collapse: collapse; margin-bottom: 20px;">
-                    <thead>
-                      <tr style="background-color: #f9f9f9; border-bottom: 2px solid #ddd;">
-                        <th style="padding: 12px; text-align: left; color: #333; font-size: 14px; font-weight: 600;">Product</th>
-                        <th style="padding: 12px; text-align: center; color: #333; font-size: 14px; font-weight: 600;">Qty</th>
-                        <th style="padding: 12px; text-align: right; color: #333; font-size: 14px; font-weight: 600;">Price</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      ${productsList}
-                    </tbody>
-                  </table>
-
-                  <!-- Total Amount -->
-                  <div style="background-color: #f9f9f9; padding: 20px; border-radius: 8px; margin-top: 20px;">
-                    <div style="display: flex; justify-content: space-between; align-items: center;">
-                      <span style="color: #333; font-size: 18px; font-weight: 600;">Total Amount:</span>
-                      <span style="color: #8B4513; font-size: 24px; font-weight: bold;">₹${orderData.TotalAmount.toFixed(2)}</span>
-                    </div>
-                  </div>
-                </div>
-
-                <!-- Order Summary -->
-                <div style="background-color: #faf8f5; padding: 20px; margin: 20px; border-radius: 8px; border-left: 4px solid #8B4513;">
-                  <p style="margin: 0 0 10px 0; color: #333; font-size: 14px;">
-                    <strong>Number of Items:</strong> ${orderData.Products.length}
-                  </p>
-                  <p style="margin: 0; color: #666; font-size: 14px;">
-                    Your order is being processed and will be shipped soon. You will receive another email with tracking information once your order ships.
-                  </p>
-                </div>
-
-                <!-- Footer -->
-                <div style="background-color: #f5f5f5; padding: 20px; text-align: center; border-top: 1px solid #ddd;">
-                  <p style="margin: 0 0 10px 0; color: #8B4513; font-size: 16px; font-weight: 600;">Nut Nutritions</p>
-                  <p style="margin: 0; color: #666; font-size: 12px;">
-                    We hope you enjoy your order! If you have any questions, please don't hesitate to contact us.
-                  </p>
-                </div>
-              </div>
-            </body>
-            </html>
-          `,
+          to: userEmails[uId],
+          subject: "Order Confirmation - Roopshingar",
+          html: `... (Tera purana HTML yahan paste kar lena) ...`
         };
 
         await transporter.sendMail(mailOptions);
@@ -990,31 +894,48 @@ app.post("/Order/Placed", async (req, res) => {
 
     res.send({ 
       message: "Order Placed & Email Sent", 
-      orderId: createdOrders[0]?._id,
-      totalOrders: createdOrders.length 
+      orderId: createdOrders[0]?._id 
     });
   } catch (error) {
     console.error("Error placing order:", error);
     res.status(500).send({ message: "Order Failed", error: error.message });
   }
 });
-
-
-app.get("/Orders/List", async (req, res) => {
+app.get("/orders", async (req, res) => {
   try {
-    // Execute the query and await the result
-    const resp = await Orders.find().populate("UserId Products.ProductId");
+    const orders = await Orders.find()
+      .populate("UserId")
+      .populate("Products.ProductId")
+      .sort({ created_at: -1 });
 
-    // Check if there is any data
+    res.send({ data: orders });
+  } catch (error) {
+    console.error("Fetch All Orders Error:", error);
+    res.status(500).send({ message: "DB error", error: error.message });
+  }
+});
+
+app.get("/orders/:userId", async (req, res) => {
+  try {
+    const { userId } = req.params;
+
+    // ✅ Yeh line add karo
+    if (!mongoose.Types.ObjectId.isValid(userId)) {
+      return res.status(400).send({ message: "Invalid UserId" });
+    }
+
+    const resp = await Orders.find({ UserId: userId })
+      .populate("UserId")
+      .populate("Products.ProductId");
+
     if (resp && resp.length > 0) {
       res.send({ data: resp });
     } else {
-      // If no data is found
-      res.send({ message: "No orders found" });
+      res.status(404).send({ message: "No orders found", data: [] });
     }
   } catch (error) {
-    console.error(error);
-    res.status(500).send({ message: "DB error" });
+    console.error("Fetch Error:", error);
+    res.status(500).send({ message: "DB error", error: error.message });
   }
 });
 
@@ -1036,21 +957,39 @@ app.get("/getuserdata/:id", async (req, res) => {
   }
 });
 
-app.get("/Orders/:id", async (req, res) => {
+app.post("/Order/Placed", async (req, res) => {
   try {
-    // Execute the query and await the result
-    const resp = await Orders.find({ UserId: req.params.id }).populate("Products.ProductId");
+    const { items, couponCode, discountAmount, userId, address } = req.body;
+    const productsToProcess = Array.isArray(items) ? items : [];
+    
+    // 1. Database mein entry turant karo
+    const finalTotal = items.reduce((acc, item) => acc + (item.ProductPrice * item.ProductQuantity), 0) - (discountAmount || 0);
 
-    // Check if there is any data
-    if (resp && resp.length > 0) {
-      res.send({ data: resp });
-    } else {
-      // If no data is found
-      res.send({ message: "No orders found", data: [] });
-    }
+    const newOrder = new Orders({
+      UserId: userId || productsToProcess[0]?.UserId,
+      Products: productsToProcess.map(item => ({
+        ProductId: item._id,
+        ProductName: item.ProductName,
+        ProductPrice: item.ProductPrice,
+        ProductQuantity: item.ProductQuantity
+      })),
+      TotalAmount: Math.max(finalTotal, 0),
+      couponCode: couponCode || null, // Coupon Fix
+      Status: "Pending",
+      Address: address
+    });
+
+    const savedOrder = await newOrder.save();
+
+    // 2. Heavy kaam (Rewards aur Email) ko background mein hone do
+    // Yahan 'await' nahi lagayenge taaki response turant jaye
+    distributeRewards(userId, finalTotal).catch(err => console.log("Reward Error:", err));
+    
+    // Email wala logic bhi function ke bahar rakho ya await hata do
+    res.status(200).send({ message: "Order Placed!", success: true });
+
   } catch (error) {
-    console.error(error);
-    res.status(500).send({ message: "DB error" });
+    res.status(500).send({ message: "Server Busy", error: error.message });
   }
 });
 
@@ -1325,6 +1264,11 @@ app.delete("/subcategories/:id", async (req, res) => {
   }
 });
 
-app.listen(PORT, function () {
-  console.log(`Backend is running on Port: ${PORT}`);
-});
+// Only listen when running locally (not on Vercel)
+if (process.env.VERCEL !== '1') {
+  app.listen(PORT, function () {
+    console.log(`Backend is running on Port: ${PORT}`);
+  });
+}
+
+export default app;
